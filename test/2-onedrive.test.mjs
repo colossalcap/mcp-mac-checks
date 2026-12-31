@@ -130,12 +130,26 @@ describe("OneDrive, against a simulated Microsoft", () => {
     assert.equal(saved.name, "Student's report [final] 100%.pdf");
   });
 
-  test("uploads a Mac screenshot, which has a special space before AM", async (t) => {
+  test("uploads a Mac screenshot, which has a special space before AM", async () => {
     const name = "Screenshot 2026-12-31 at 9.41.00\u202fAM.png";
-    const path = file(name, PNG);
-    assert.equal((await good("onedrive_upload_file", { path })).name, name);
-    const typed = await server.call("onedrive_upload_file", { path: path.replace("\u202f", " ") });
-    if (typed.failed) t.diagnostic(`NOTE A Mac puts a special space before AM and PM in screenshot names. Typed with a normal space, the file isn't found: "${typed.text}"`);
+    const saved = await good("onedrive_upload_file", { path: file(name, PNG) });
+    assert.ok(microsoft.bytes(saved.item_id).equals(PNG));
+  });
+
+  test("finds a Mac screenshot whose name was typed with a normal space", async () => {
+    const path = file("Screenshot 2026-12-31 at 10.15.00\u202fPM.png", PNG);
+    const saved = await good("onedrive_upload_file", { path: path.replace("\u202f", " ") });
+    assert.ok(microsoft.bytes(saved.item_id).equals(PNG));
+  });
+
+  test("replaces a file when only the way its accents are stored differs", async () => {
+    const usual = "Café budget.pdf".normalize("NFC");
+    const item = microsoft.add(usual, "old");
+    const { artifacts } = await good("onedrive_list_artifacts", { name_contains: usual });
+    const { item_id, revision } = artifacts[0];
+    assert.equal(item_id, item.id);
+    await good("onedrive_upload_file", { path: file(usual.normalize("NFD"), PDF), item_id, revision });
+    assert.ok(microsoft.bytes(item_id).equals(PDF));
   });
 
   test("finds a file whose accents the Mac stores in two parts, when asked for the usual way", macOnly, async () => {
