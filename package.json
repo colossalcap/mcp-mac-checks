@@ -1,0 +1,9 @@
+{
+  "name": "mcp-mac-checks",
+  "private": true,
+  "type": "module",
+  "description": "Checks that two small MCP servers from npm install, start and respond on a Mac.",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 --test-reporter=./lib/reporter.mjs test/*.test.mjs"
+  }
+}

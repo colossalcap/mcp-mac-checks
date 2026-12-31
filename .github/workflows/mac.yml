@@ -1,0 +1,79 @@
+name: Mac checks
+
+on:
+  push:
+    branches: [main]
+  # Also runs once when the repository is made public.
+  public:
+  workflow_dispatch:
+    inputs:
+      onedrive:
+        description: Version of onedrive-app-folder-mcp
+        default: next
+      academic:
+        description: Version of academic-research-mcp
+        default: next
+  # Once a day it looks for a new version on npm, and tests only if there is one.
+  schedule:
+    - cron: "17 2 * * *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mac-checks
+  cancel-in-progress: false
+
+jobs:
+  new-version:
+    # Standard runners are free only in a public repository.
+    if: ${{ !github.event.repository.private }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.look.outputs.run }}
+    steps:
+      - id: look
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          run=true
+          if [ "$EVENT" = schedule ]; then
+            run=false
+            for name in onedrive-app-folder-mcp academic-research-mcp; do
+              published=$(curl -fsS "https://registry.npmjs.org/$name" | jq -r '.time[."dist-tags".next]')
+              echo "$name: newest test version published $published"
+              # A little more than a day, because GitHub often starts these late.
+              if [ $(( $(date +%s) - $(date -d "$published" +%s) )) -lt 97200 ]; then run=true; fi
+            done
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: new-version
+    if: ${{ needs.new-version.outputs.run == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mac: macos-26, chip: Apple chip, node: 24 }
+          - { mac: macos-26, chip: Apple chip, node: 26 }
+          - { mac: macos-26, chip: Apple chip, node: 20 }
+          - { mac: macos-15, chip: Apple chip, node: 24 }
+          - { mac: macos-26-intel, chip: Intel, node: 24 }
+    name: ${{ matrix.mac }}, ${{ matrix.chip }}, Node ${{ matrix.node }}
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          package-manager-cache: false
+      - run: npm test
+        env:
+          CHECK_NAME: ${{ matrix.mac }}
+          ONEDRIVE_VERSION: ${{ inputs.onedrive }}
+          ACADEMIC_VERSION: ${{ inputs.academic }}
